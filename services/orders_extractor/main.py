@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import os
 import sys
@@ -12,26 +11,12 @@ from datetime import datetime, timedelta
 
 import httpx
 
+from services.common import logs
+from services.common.storage import open_store
 from services.orders_extractor.client import OrdersClient, Pacer, RetryPolicy
 from services.orders_extractor.extract import Extractor, Window
-from services.orders_extractor.storage import open_store
 
 log = logging.getLogger("orders-extractor")
-
-
-def configure_logging(run_id: str) -> None:
-    class JsonFormatter(logging.Formatter):
-        def format(self, record):
-            body = {"severity": record.levelname, "message": record.getMessage(),
-                    "service": "orders-extractor", "run_id": run_id, **getattr(record, "fields", {})}
-            if record.exc_info:
-                body["exception"] = self.formatException(record.exc_info)
-            return json.dumps(body)
-
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(JsonFormatter())
-    log.handlers, log.propagate = [handler], False
-    log.setLevel(os.getenv("LOG_LEVEL", "INFO"))
 
 
 def timestamp(value: str) -> datetime:
@@ -68,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true", help="extract again and replace the published attempt")
     parser.add_argument("--kill-after-page", type=int, default=0)
     args = parser.parse_args(argv)
-    configure_logging(args.run_id)
+    logs.configure("orders-extractor", run_id=args.run_id)
     try:
         window = Window.for_logical_date(args.logical_date, timedelta(minutes=args.window_minutes))
         wait_until_settled(window, float(os.getenv("SETTLE_SECONDS", "90")))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import mimetypes
 import os
 import uuid
 from pathlib import Path
@@ -10,6 +11,10 @@ from typing import Protocol
 
 class AlreadyExists(Exception):
     pass
+
+
+def content_type(path: str) -> str:
+    return mimetypes.guess_type(path)[0] or "application/json"
 
 
 class Store(Protocol):
@@ -62,12 +67,12 @@ class GcsStore:
         from google.api_core.exceptions import PreconditionFailed
 
         try:
-            self.bucket.blob(path).upload_from_string(body, "application/json", if_generation_match=0)
+            self.bucket.blob(path).upload_from_string(body, content_type(path), if_generation_match=0)
         except PreconditionFailed as exc:
             raise AlreadyExists(path) from exc
 
     def replace(self, path: str, body: bytes) -> None:
-        self.bucket.blob(path).upload_from_string(body, "application/json")
+        self.bucket.blob(path).upload_from_string(body, content_type(path))
 
     def read(self, path: str) -> bytes | None:
         from google.api_core.exceptions import NotFound

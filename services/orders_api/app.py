@@ -6,7 +6,6 @@ import hmac
 import json
 import logging
 import os
-import sys
 import threading
 import time
 from collections import OrderedDict
@@ -17,19 +16,11 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
+from services.common import logs
 from services.orders_api.chaos import Chaos, ChaosConfig, RateLimiter
 from services.simdata.orders import STATUSES, OrderBook, SimConfig, Snapshot
 
 log = logging.getLogger("orders-api")
-
-
-class JsonFormatter(logging.Formatter):
-    def format(self, record: logging.LogRecord) -> str:
-        body = {"severity": record.levelname, "message": record.getMessage(), "service": "orders-api"}
-        body.update(getattr(record, "fields", {}))
-        if record.exc_info:
-            body["exception"] = self.formatException(record.exc_info)
-        return json.dumps(body)
 
 
 class Order(BaseModel):
@@ -218,10 +209,7 @@ def create_app(sim: SimConfig, chaos_config: ChaosConfig, api_tokens: list[str],
 
 
 def from_env() -> FastAPI:
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(JsonFormatter())
-    log.handlers, log.propagate = [handler], False
-    log.setLevel(os.getenv("LOG_LEVEL", "INFO"))
+    logs.configure("orders-api")
     sim = SimConfig(seed=int(os.getenv("SIM_SEED", "42")),
                     start=date.fromisoformat(os.environ["SIM_START_DATE"]),
                     orders_per_day=int(os.getenv("SIM_ORDERS_PER_DAY", "17000")))

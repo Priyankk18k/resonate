@@ -4,6 +4,7 @@ WORKDIR /app
 COPY services/orders_api/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY services/__init__.py services/
+COPY services/common services/common
 COPY services/simdata services/simdata
 COPY services/orders_api services/orders_api
 RUN useradd --no-create-home app

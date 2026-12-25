@@ -19,8 +19,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from services.common.storage import AlreadyExists, Store
 from services.orders_extractor.client import ApiError, OrdersClient
-from services.orders_extractor.storage import AlreadyExists, Store
 
 log = logging.getLogger("orders-extractor")
 

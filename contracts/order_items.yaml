@@ -1,0 +1,21 @@
+source: order_items
+description: Order lines for one business date. Corrected files for the previous 7 days may follow.
+owner: orders-platform-team
+format: csv
+frequency: daily
+due: "02:00 UTC on the next day"
+cut_off: "05:00 UTC on the next day"
+correction_window_days: 7
+key: [order_id, item_id]
+version_column: updated_at
+columns:
+  order_id: {type: string, required: true, pattern: "ORD-[0-9]+", classification: internal}
+  item_id: {type: string, required: true, pattern: "ITEM-[0-9]+", classification: internal}
+  product_id: {type: string, required: true, pattern: "P[0-9]+", classification: internal}
+  quantity: {type: integer, required: true, min: 1, max: 1000, classification: internal}
+  unit_price: {type: decimal, required: true, min: 0, classification: internal}
+  updated_at: {type: timestamp, required: true, classification: internal}
+quality:
+  max_bad_row_fraction: 0.01
+  max_volume_change_fraction: 0.5
+  references: {order_id: orders, product_id: products}

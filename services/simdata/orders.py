@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from functools import lru_cache
 
 import numpy as np
 
@@ -18,6 +19,7 @@ NEVER = np.iinfo(np.int64).max
 DAY = 86_400
 MAX_UPDATE_AGE = 30 * DAY
 MARKETPLACE_CUSTOMER = 0
+ORDER_COLUMNS = ("customer", "currency", "created", "second_at", "second_status", "refunded_at", "total_cents")
 
 
 @dataclass(frozen=True)
@@ -27,8 +29,16 @@ class SimConfig:
     orders_per_day: int = 17_000
     customers: int = 200_000
     products: int = 5_000
+    new_customers_per_day: int = 200
+    new_products_per_day: int = 5
     marketplace_share: float = 0.05
     mismatch_rate: float = 0.005
+
+    def customers_on(self, offset: int) -> int:
+        return self.customers + offset * self.new_customers_per_day
+
+    def products_on(self, offset: int) -> int:
+        return self.products + offset * self.new_products_per_day
 
 
 @dataclass(frozen=True)
@@ -52,6 +62,12 @@ def epoch(day: date) -> int:
     return int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp())
 
 
+@lru_cache(maxsize=2)
+def launch_prices(seed: int) -> np.ndarray:
+    """Launch list price in cents for every product number that can ever exist."""
+    return np.random.default_rng([seed, 0, 1]).integers(199, 50_000, 100_000)
+
+
 def generate_day(cfg: SimConfig, day: date) -> DayOrders:
     offset = (day - cfg.start).days
     if offset < 0:
@@ -60,7 +76,7 @@ def generate_day(cfg: SimConfig, day: date) -> DayOrders:
     n = cfg.orders_per_day
 
     created = epoch(day) + np.sort(rng.integers(0, DAY, n))
-    customer = rng.integers(1, cfg.customers, n)
+    customer = rng.integers(1, cfg.customers_on(offset), n)
     customer[rng.random(n) < cfg.marketplace_share] = MARKETPLACE_CUSTOMER
     currency = rng.choice(4, n, p=[0.55, 0.20, 0.15, 0.10])
 
@@ -76,9 +92,9 @@ def generate_day(cfg: SimConfig, day: date) -> DayOrders:
     lines = rng.integers(1, 5, n)
     item_order = np.repeat(np.arange(n), lines)
     item_line = np.arange(len(item_order)) - np.repeat(np.cumsum(lines) - lines, lines) + 1
-    item_product = rng.integers(1, cfg.products + 1, len(item_order))
+    item_product = rng.integers(1, cfg.products_on(offset) + 1, len(item_order))
     item_quantity = rng.integers(1, 6, len(item_order))
-    item_price = rng.integers(199, 50_000, len(item_order))
+    item_price = launch_prices(cfg.seed)[item_product] * rng.integers(80, 101, len(item_order)) // 100
     total = np.bincount(item_order, weights=item_quantity * item_price, minlength=n).astype(np.int64)
     wrong = rng.random(n) < cfg.mismatch_rate
     total[wrong] += rng.integers(100, 5_000, wrong.sum())
@@ -94,7 +110,7 @@ class OrderBook:
 
     def __init__(self, cfg: SimConfig):
         self.cfg = cfg
-        self._days: list[DayOrders] = []
+        self._days: list[dict[str, np.ndarray]] = []
         self._cols: dict[str, np.ndarray] = {}
 
     def _extend(self, as_of: int) -> None:
@@ -102,9 +118,9 @@ class OrderBook:
         if needed <= len(self._days):
             return
         for i in range(len(self._days), needed):
-            self._days.append(generate_day(self.cfg, self.cfg.start + timedelta(days=i)))
-        names = ("customer", "currency", "created", "second_at", "second_status", "refunded_at", "total_cents")
-        self._cols = {k: np.concatenate([getattr(d, k) for d in self._days]) for k in names}
+            day = generate_day(self.cfg, self.cfg.start + timedelta(days=i))
+            self._days.append({k: getattr(day, k) for k in ORDER_COLUMNS})
+        self._cols = {k: np.concatenate([d[k] for d in self._days]) for k in ORDER_COLUMNS}
 
     def snapshot(self, as_of: int, overrides: dict[int, tuple[int, int]] | None = None) -> Snapshot:
         """overrides maps order index -> (status, applied_at)."""

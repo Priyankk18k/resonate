@@ -6,12 +6,12 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from services.common.storage import LocalStore
 from services.orders_api.app import create_app
 from services.orders_api.chaos import ChaosConfig, RateLimiter
 from services.orders_extractor.client import ApiError, OrdersClient, Pacer, RetryPolicy, retry_after_seconds
 from services.orders_extractor.extract import ConcurrentRun, ExtractionError, Extractor, Window
 from services.orders_extractor.main import wait_until_settled
-from services.orders_extractor.storage import LocalStore
 from services.simdata.orders import DAY, SimConfig, epoch
 
 NOW = epoch(date(2026, 12, 10))

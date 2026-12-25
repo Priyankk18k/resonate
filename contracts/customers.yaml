@@ -1,0 +1,23 @@
+source: customers
+description: Full daily customer snapshot. Contains personal data.
+owner: customer-data-team
+format: csv
+frequency: daily
+due: "02:00 UTC on the next day"
+cut_off: "05:00 UTC on the next day"
+key: [customer_id]
+version_column: updated_at
+columns:
+  customer_id: {type: string, required: true, pattern: "CUST-[0-9]+", classification: confidential}
+  name: {type: string, required: true, classification: pii}
+  email: {type: string, required: true, pattern: "[^@ ]+@[^@ ]+", classification: pii}
+  phone: {type: string, required: true, classification: pii}
+  address: {type: string, required: true, classification: pii}
+  region: {type: string, required: true, values: [US, EU, UK, IN], classification: internal}
+  segment: {type: string, required: true, values: [retail, business, vip], classification: internal}
+  marketing_consent: {type: string, required: true, values: [Y, N], classification: internal}
+  updated_at: {type: timestamp, required: true, classification: internal}
+quality:
+  max_bad_row_fraction: 0.01
+  max_volume_change_fraction: 0.1
+  min_rows: 200000
