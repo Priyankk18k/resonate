@@ -21,6 +21,7 @@ class Store(Protocol):
     def create(self, path: str, body: bytes) -> None: ...
     def replace(self, path: str, body: bytes) -> None: ...
     def read(self, path: str) -> bytes | None: ...
+    def head(self, path: str, size: int = 65536) -> bytes: ...
     def list(self, prefix: str) -> list[str]: ...
 
 
@@ -52,6 +53,10 @@ class LocalStore:
         target = self.root / path
         return target.read_bytes() if target.is_file() else None
 
+    def head(self, path: str, size: int = 65536) -> bytes:
+        with (self.root / path).open("rb") as f:
+            return f.read(size)
+
     def list(self, prefix: str) -> list[str]:
         files = (p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_file())
         return sorted(p for p in files if p.startswith(prefix) and not p.endswith(".tmp"))
@@ -81,6 +86,9 @@ class GcsStore:
             return self.bucket.blob(path).download_as_bytes()
         except NotFound:
             return None
+
+    def head(self, path: str, size: int = 65536) -> bytes:
+        return self.bucket.blob(path).download_as_bytes(end=size - 1)
 
     def list(self, prefix: str) -> list[str]:
         return sorted(b.name for b in self.bucket.client.list_blobs(self.bucket, prefix=prefix))
