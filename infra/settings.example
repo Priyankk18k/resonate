@@ -1,0 +1,10 @@
+# Copy to infra/terraform.tfvars and fill in. That file is never committed.
+project_id      = "my-project"
+region          = "us-central1"
+billing_account = "000000-000000-000000"
+budget_amount   = 50 # in the currency of the billing account, for example 4000 for INR
+alert_email     = "me@example.com"
+
+analyst_members  = ["user:analyst@example.com"]
+support_members  = ["user:support@example.com"]
+engineer_members = []

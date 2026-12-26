@@ -118,6 +118,6 @@ def test_catalog_is_complete_and_public_layers_hold_no_pii():
     for name, spec in entries().items():
         assert all(spec[k] for k in ("description", "owner", "grain", "columns")), name
         assert all(len(column(c)[2]) > 3 for c in spec["columns"]), name
-        assert name.startswith("pii_vault.") == (classification(spec) == "pii"), name
+        assert name.startswith(("pii_vault.", "audit.")) == (classification(spec) == "pii"), name
     assert {f"marts/{n.split('.')[1]}.sql" for n in CATALOG["tables"] if n.startswith("marts.")} == set(MARTS)
     assert {f"marts.{p.stem}" for p in (SQL / "views").glob("*.sql")} == CATALOG["views"].keys()

@@ -1,0 +1,22 @@
+# Builds every image in parallel. The source is a git archive, so an image always matches a commit.
+steps:
+  - &build
+    id: orders-api
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["-"]
+    env: [NAME=orders-api, FILE=services/orders_api/Dockerfile]
+    entrypoint: bash
+    args: [-c, 'docker build -q -t "$_REPO/$$NAME:$_TAG" -f "$$FILE" . && docker push -q "$_REPO/$$NAME:$_TAG"']
+  - {<<: *build, id: file-generator, env: [NAME=file-generator, FILE=services/file_generator/Dockerfile]}
+  - {<<: *build, id: file-ingest, env: [NAME=file-ingest, FILE=services/file_ingest/Dockerfile]}
+  - {<<: *build, id: orders-extractor, env: [NAME=orders-extractor, FILE=services/orders_extractor/Dockerfile]}
+  - {<<: *build, id: status-api, env: [NAME=status-api, FILE=services/status_api/Dockerfile]}
+  - {<<: *build, id: pii-lookup, env: [NAME=pii-lookup, FILE=services/pii_lookup/Dockerfile]}
+  - {<<: *build, id: warehouse, env: [NAME=warehouse, FILE=warehouse/Dockerfile]}
+  - {<<: *build, id: spark, env: [NAME=spark, FILE=spark/Dockerfile]}
+  - {<<: *build, id: airflow, env: [NAME=airflow, FILE=airflow/Dockerfile]}
+serviceAccount: projects/$PROJECT_ID/serviceAccounts/builder@$PROJECT_ID.iam.gserviceaccount.com
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
+timeout: 1200s

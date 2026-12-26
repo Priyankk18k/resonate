@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import requests
 from airflow.providers.google.cloud.operators.cloud_run import CloudRunExecuteJobOperator
 from airflow.sdk import Asset
+from google.cloud import logging as cloud_logging
 
 log = logging.getLogger(__name__)
 
@@ -19,13 +20,21 @@ RAW_ORDERS = Asset("raw_orders", uri=f"gs://{os.environ['RAW_BUCKET']}/raw/order
 RAW_FILES = Asset("raw_files", uri=f"gs://{os.environ['RAW_BUCKET']}/raw/files")
 
 
+def event(kind: str, **fields) -> None:
+    """Structured log entry. The dashboard and the alert policies are built on these (infra/monitoring.tf)."""
+    cloud_logging.Client(project=PROJECT).logger("pipeline").log_struct(
+        {"event": kind, **fields}, severity="ERROR" if kind == "task_failed" else "INFO")
+
+
 def alert(context: dict) -> None:
-    """Posts to a chat webhook (Slack and Google Chat both accept this format)."""
+    """Writes an event, which sends an email, and posts to a chat webhook if there is one."""
     ti, run = context["ti"], context["dag_run"]
+    event("task_failed", dag=ti.dag_id, task=ti.task_id, run_id=run.run_id, date=str(run.logical_date or run.run_after),
+          error=str(context.get("exception"))[:500], log_url=ti.log_url)
     text = (f"Pipeline failure\nDAG: {ti.dag_id}\nTask: {ti.task_id}\nRun: {run.run_id}\n"
             f"Date: {run.logical_date or run.run_after}\nError: {str(context.get('exception'))[:500]}\nLog: {ti.log_url}")
     log.error(text)
-    if url := os.getenv("ALERT_WEBHOOK_URL"):
+    if (url := os.getenv("ALERT_WEBHOOK_URL", "")).startswith("https://"):
         requests.post(url, json={"text": text}, timeout=10).raise_for_status()
 
 

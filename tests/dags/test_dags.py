@@ -12,7 +12,7 @@ NAMES = ("PROJECT_ID", "REGION", "BQ_LOCATION", "LANDING_BUCKET", "RAW_BUCKET", 
 
 @pytest.fixture(scope="module")
 def dags():
-    os.environ.update({n: "test" for n in NAMES}, PIPELINE_START_DATE="2026-12-01")
+    os.environ.update({n: "test" for n in NAMES}, PIPELINE_START_DATE="2026-12-01", SIM_START_DATE="2026-10-02")
     sys.path[:0] = [str(ROOT), str(ROOT / "dags")]
     from airflow.dag_processing.dagbag import DagBag
 
@@ -22,7 +22,7 @@ def dags():
 
 
 def test_every_task_has_retries_timeouts_and_alerts(dags):
-    assert set(dags) == {"orders_hourly", "daily_files", "weekly_products", "late_files", "process_data", "daily_close"}
+    assert set(dags) == {"orders", "bootstrap", "freshness", "daily_files", "weekly_products", "late_files", "process_data", "daily_close"}
     for dag in dags.values():
         for t in dag.tasks:
             assert t.on_failure_callback, t.task_id

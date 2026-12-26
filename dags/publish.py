@@ -3,15 +3,17 @@
 process_data starts when raw data arrives, not at a fixed time. Only one run is active at a time, so two runs can
 never write the same dates. To rebuild dates from raw, trigger it with "from" and "to".
 daily_close runs just before finance starts work: it checks that yesterday is published and closes finished days.
+freshness reports how old the published data is. An alert fires when it is too old, or when the reports stop.
 """
 
 import json
 import os
 
+from airflow.providers.google.cloud.hooks.bigquery import BigQueryHook
 from airflow.providers.google.cloud.operators.bigquery import BigQueryCheckOperator, BigQueryInsertJobOperator
 from airflow.providers.google.cloud.operators.dataproc import DataprocCreateBatchOperator
 from airflow.sdk import DAG, CronDataIntervalTimetable, Param, task
-from shared import DEFAULTS, PROJECT, RAW_FILES, RAW_ORDERS, REGION, RUN_ID, START
+from shared import DEFAULTS, PROJECT, RAW_FILES, RAW_ORDERS, REGION, RUN_ID, START, event
 
 from services.common.storage import open_store
 from spark.batches import has_work, mark_published
@@ -29,10 +31,10 @@ def spark_batch(run_id: str, params: dict) -> dict:
         "pyspark_batch": {"main_python_file_uri": "file:///app/spark/process.py", "args": args},
         "runtime_config": {"version": "2.2", "container_image": os.environ["SPARK_IMAGE"], "properties": {
             "spark.dataproc.driverEnv.TOKEN_KEY_SECRET": os.environ["TOKEN_KEY_SECRET"],
-            "spark.dynamicAllocation.maxExecutors": os.getenv("SPARK_MAX_EXECUTORS", "4")}},
+            "spark.dynamicAllocation.maxExecutors": os.getenv("SPARK_MAX_EXECUTORS", "2")}},
         "environment_config": {"execution_config": {
             "service_account": os.environ["SPARK_SERVICE_ACCOUNT"], "subnetwork_uri": os.environ["SUBNET"],
-            "ttl": {"seconds": 2400}}},
+            "staging_bucket": os.environ["PROCESSED_BUCKET"], "ttl": {"seconds": 2400}}},
     }
 
 
@@ -75,7 +77,12 @@ with DAG("process_data", schedule=(RAW_ORDERS | RAW_FILES), start_date=START, ca
 
     @task(trigger_rule="none_failed")
     def finish(run: str) -> None:
-        mark_published(open_store(BUCKETS["processed"]), run)
+        store = open_store(BUCKETS["processed"])
+        manifest = json.loads(store.read(f"runs/{run}.json"))
+        mark_published(store, run)
+        rows, bad = (sum(b[k] for b in manifest["batches"]) for k in ("rows", "bad"))
+        event("published", run_id=run, dates=len(manifest["order_dates"]), rows=rows, bad_rows=bad,
+              bad_share=bad / rows if rows else 0)
 
     config = configure(RUN_ID)
     spark = DataprocCreateBatchOperator(
@@ -100,3 +107,16 @@ with DAG("daily_close", schedule=CronDataIntervalTimetable("45 5 * * *", timezon
     ) >> BigQueryInsertJobOperator(
         task_id="finalize", project_id=PROJECT, location=LOCATION, trigger_rule="all_done",
         configuration=query_job("finalize.sql", {"final_after_days": ("INT64", int(os.getenv("FINAL_AFTER_DAYS", "31")))}))
+
+with DAG("freshness", schedule="*/15 * * * *", start_date=START, catchup=False, max_active_runs=1,
+         default_args=DEFAULTS, tags=["monitoring"], doc_md=__doc__):
+
+    @task
+    def report() -> None:
+        hook = BigQueryHook(use_legacy_sql=False, location=LOCATION)
+        for dataset, minutes in hook.get_records(
+                "SELECT dataset, TIMESTAMP_DIFF(CURRENT_TIMESTAMP(), MAX(processed_at), MINUTE) "
+                "FROM ops.partition_status GROUP BY dataset"):
+            event("freshness", dataset=dataset, minutes_behind=minutes)
+
+    report()

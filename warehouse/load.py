@@ -44,7 +44,8 @@ def query_job(file: str, params: dict[str, tuple]) -> dict:
 
 def load_job(project: str, table: str, uris: list[str], prefix: str) -> dict:
     dataset, name = table.split(".")
-    return {"load": {"sourceUris": uris, "sourceFormat": "PARQUET", "writeDisposition": "WRITE_TRUNCATE",
+    return {"load": {"sourceUris": uris, "sourceFormat": "PARQUET", "ignoreUnknownValues": True,
+                     "writeDisposition": "WRITE_TRUNCATE_DATA",  # keeps the schema and its policy tags
                      "hivePartitioningOptions": {"mode": "CUSTOM", "sourceUriPrefix": prefix},
                      "destinationTable": {"projectId": project, "datasetId": dataset, "tableId": name}}}
 

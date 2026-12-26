@@ -30,13 +30,13 @@ def look(query, customer="CUST-10", headers=None):
 
 
 def audit(bq):
-    return [(r["actor"], r["customer_id"], r["outcome"]) for r in bq.query("SELECT * FROM pii_vault.access_log")]
+    return [(r["actor"], r["customer_id"], r["outcome"]) for r in bq.query("SELECT * FROM audit.access_log")]
 
 
 def test_lookup_returns_one_customer_and_is_audited(bq):
     response = look(bq.api)
     body = response.json()
-    record = bq.query("SELECT * FROM pii_vault.access_log")[0]
+    record = bq.query("SELECT * FROM audit.access_log")[0]
     assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
     assert {k: body[k] for k in PERSON} == PERSON
     assert body["lookup_id"] == record["lookup_id"] and record["looked_up_at"]

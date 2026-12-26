@@ -155,7 +155,7 @@ tables:
     load: MERGE on customer_id. Support looks up one customer at a time
     columns: [customer_token, customer_id, name, email, phone, address, updated_at, batch]
 
-  pii_vault.access_log:
+  audit.access_log:
     description: Audit record of every contact lookup
     owner: privacy-team
     grain: one row per lookup

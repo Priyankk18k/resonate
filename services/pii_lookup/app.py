@@ -22,7 +22,7 @@ from services.common.bq import Query, connect
 log = logging.getLogger("pii-lookup")
 LOOKUP = "SELECT customer_id, name, email, phone, address FROM pii_vault.customers WHERE customer_id = @customer_id"
 AUDIT = """
-INSERT INTO pii_vault.access_log (lookup_id, looked_up_at, actor, customer_id, outcome)
+INSERT INTO audit.access_log (lookup_id, looked_up_at, actor, customer_id, outcome)
 VALUES (@lookup_id, @looked_up_at, @actor, @customer_id, @outcome)
 """
 

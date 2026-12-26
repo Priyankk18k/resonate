@@ -1,0 +1,45 @@
+# Runs on the Airflow VM. infra/startup.sh writes /opt/airflow/env and starts it.
+x-airflow: &airflow
+  image: ${AIRFLOW_IMAGE}
+  env_file: /opt/airflow/env
+  restart: unless-stopped
+  volumes: [logs:/opt/airflow/logs]
+  depends_on:
+    init: {condition: service_completed_successfully}
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, airflow]
+      interval: 5s
+      retries: 20
+  init:
+    <<: *airflow
+    restart: on-failure
+    depends_on:
+      postgres: {condition: service_healthy}
+    # 4 slots at 1 request a second each stay below the API limit of 5.
+    command: [bash, -c, "airflow db migrate && airflow pools set orders_api 4 'Orders API rate limit'"]
+  api:
+    <<: *airflow
+    command: [api-server]
+    ports: ["127.0.0.1:8080:8080"]
+  scheduler:
+    <<: *airflow
+    command: [scheduler]
+  dag-processor:
+    <<: *airflow
+    command: [dag-processor]
+  triggerer:
+    <<: *airflow
+    command: [triggerer]
+
+volumes:
+  database:
+  logs:
