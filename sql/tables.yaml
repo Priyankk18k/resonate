@@ -1,0 +1,227 @@
+# Every warehouse table: grain, layout, load pattern, owner, and a description and classification per column.
+# warehouse/tables.py creates the tables from this file. Columns are defined once and shared.
+#
+# Classification: internal | pseudonymous (customer token) | restricted | pii.
+# "restricted" and "pii" columns get a policy tag, so analysts cannot read them.
+columns:
+  order_id: [STRING, internal, Order ID from the Orders API]
+  item_id: [STRING, internal, Line number within the order]
+  order_date: [DATE, internal, UTC date the order was created. For an order not received yet, the items file date]
+  customer_token: [STRING, pseudonymous, Stable keyed token that stands for the customer]
+  order_status: [STRING, internal, "Latest status: placed, completed, cancelled or refunded"]
+  currency: [STRING, internal, Currency of the original amounts]
+  order_total: [NUMERIC, internal, Order total in the original currency]
+  order_total_usd: [NUMERIC, internal, Order total in US dollars. Null when the FX rate is missing]
+  fx_rate: [NUMERIC, internal, US dollars per unit of currency on the order date]
+  fx_status: [STRING, internal, "ok, missing or unknown_currency"]
+  item_total: [NUMERIC, internal, Sum of the order lines in the original currency]
+  line_count: [INT64, internal, Number of order lines received]
+  reconciliation_status: [STRING, internal, "matched, mismatch, items_pending or order_pending"]
+  region_at_order: [STRING, internal, Customer region when the order was created]
+  segment_at_order: [STRING, internal, Customer segment when the order was created]
+  customer_status: [STRING, internal, "known, or inferred when no customer snapshot had the customer yet"]
+  created_at: [TIMESTAMP, internal, When the order was created]
+  updated_at: [TIMESTAMP, internal, When the source last changed the record]
+  order_batch: [STRING, internal, Extraction window that supplied this version]
+  item_batch: [STRING, internal, File delivery that supplied this version]
+  run_id: [STRING, internal, Pipeline run that wrote the row]
+  product_id: [STRING, internal, Product ID]
+  quantity: [INT64, internal, Units sold]
+  unit_price: [NUMERIC, internal, Price per unit in the original currency]
+  line_total: [NUMERIC, internal, Quantity times unit price in the original currency]
+  line_total_usd: [NUMERIC, internal, Line total in US dollars. Null when the FX rate is missing]
+  product_name: [STRING, internal, Product name]
+  category: [STRING, internal, Product category]
+  product_status: [STRING, internal, "known, or inferred when no catalog had the product yet"]
+  order_known: [BOOL, internal, False when the order itself has not been received]
+  region: [STRING, internal, Customer region]
+  segment: [STRING, internal, Customer segment]
+  marketing_consent: [STRING, internal, Y or N]
+  extra_attributes: [STRING, restricted, JSON of new source columns that nobody has classified yet]
+  list_price: [NUMERIC, internal, Catalog price]
+  source_updated_at: [TIMESTAMP, internal, Source time of this version. Null for inferred members]
+  source_batch: [STRING, internal, File delivery that supplied this version]
+  valid_from: [TIMESTAMP, internal, Start of validity. The first version starts in 1900]
+  valid_to: [TIMESTAMP, internal, End of validity (exclusive). Null for the current version]
+  is_current: [BOOL, internal, True for the latest version]
+  is_inferred: [BOOL, internal, True until a source file describes this member]
+  batch: [STRING, internal, File delivery ID]
+  customer_id: [STRING, pii, Source customer ID]
+  name: [STRING, pii, Full name]
+  email: [STRING, pii, Email address]
+  phone: [STRING, pii, Phone number]
+  address: [STRING, pii, Postal address]
+  dataset: [STRING, internal, Table this status describes]
+  partition_date: [DATE, internal, Order date this status describes]
+  status: [STRING, internal, PROVISIONAL (may still change) or FINAL]
+  status_reason: [STRING, internal, Why the partition has this status]
+  row_count: [INT64, internal, Rows in the partition]
+  dq_result: [STRING, internal, "passed or passed_with_warnings"]
+  processed_at: [TIMESTAMP, internal, When the run started reading its inputs]
+  refreshed_at: [TIMESTAMP, internal, When the partition was last published]
+  finalized_at: [TIMESTAMP, internal, When the partition last became FINAL]
+  revision: [INT64, internal, Number of times the partition has been published]
+  date_count: [INT64, internal, Number of order dates published]
+  published_at: [TIMESTAMP, internal, When the run was published]
+  check_name: [STRING, internal, Data quality check]
+  severity: [STRING, internal, error blocks publishing. warn does not]
+  observed: [FLOAT64, internal, Measured value]
+  allowed: [FLOAT64, internal, Highest value that passes]
+  passed: [BOOL, internal, True when observed is within the limit]
+  checked_at: [TIMESTAMP, internal, When the check ran]
+  completed_orders: [INT64, internal, Orders with status completed]
+  orders: [INT64, internal, Number of orders]
+  revenue_usd: [NUMERIC, internal, US dollar value of completed orders]
+  orders_missing_fx: [INT64, internal, Completed orders left out of revenue because the FX rate is missing]
+  last_order_date: [DATE, internal, Date of the most recent order]
+  previous_revenue_usd: [NUMERIC, internal, Revenue of the previous calendar day]
+  growth: [FLOAT64, internal, Change from the previous day as a fraction. Null when that day had no revenue]
+  month: [DATE, internal, First day of the month]
+  product_rank: [INT64, internal, Rank by revenue in the month. Tied products share a rank]
+  difference: [NUMERIC, internal, Item total minus order total]
+  revenue_by_region_at_order: [NUMERIC, internal, Revenue by the region the customer had when ordering]
+  revenue_by_current_region: [NUMERIC, internal, Revenue by the region the customer has now]
+  customers: [INT64, internal, Customers with a completed order in the 30 days up to this date]
+  repeat_customers: [INT64, internal, Customers with two or more completed orders in those 30 days]
+  repeat_rate: [FLOAT64, internal, Repeat customers divided by customers]
+  latest_update: [TIMESTAMP, internal, Newest source change included]
+
+tables:
+  staging.orders: &staging
+    description: Output of the run being published
+    owner: data-platform-team
+    grain: one row per order
+    load: Replaced by each run
+    columns: [order_id, order_date, customer_token, order_status, currency, order_total, order_total_usd, fx_rate, fx_status, item_total, line_count, reconciliation_status, region_at_order, segment_at_order, customer_status, created_at, updated_at, order_batch, run_id]
+  staging.order_lines:
+    <<: *staging
+    grain: one row per order line
+    columns: [order_id, item_id, order_date, order_known, customer_token, product_id, quantity, unit_price, line_total, line_total_usd, currency, order_status, product_name, category, product_status, updated_at, item_batch, run_id]
+  staging.customers:
+    <<: *staging
+    grain: one row per customer and snapshot
+    columns: [customer_token, region, segment, marketing_consent, extra_attributes, updated_at, batch]
+  staging.products:
+    <<: *staging
+    grain: one row per product and catalog
+    columns: [product_id, product_name, category, list_price, updated_at, batch]
+
+  curated.fact_orders:
+    description: Orders with US dollar values, point-in-time customer attributes and reconciliation result
+    owner: data-platform-team
+    grain: one row per order
+    partition: order_date
+    cluster: [region_at_order, customer_token]
+    load: MERGE on order_id. Orders change for 30 days, so appending would create duplicates
+    columns: [order_id, order_date, customer_token, order_status, currency, order_total, order_total_usd, fx_rate, fx_status, item_total, line_count, reconciliation_status, region_at_order, segment_at_order, customer_status, created_at, updated_at, order_batch, run_id]
+  curated.fact_order_lines:
+    description: Order lines with US dollar values and point-in-time product attributes
+    owner: data-platform-team
+    grain: one row per order_id and item_id
+    partition: order_date
+    cluster: [product_id]
+    load: MERGE on order_id and item_id. Corrected files change lines that were already loaded
+    columns: [order_id, item_id, order_date, customer_token, product_id, quantity, unit_price, line_total, line_total_usd, currency, order_status, product_name, category, product_status, updated_at, item_batch, run_id]
+  curated.dim_customer:
+    description: Customer history (SCD type 2) without personal data
+    owner: customer-data-team
+    grain: one row per customer_token and valid_from
+    cluster: [customer_token]
+    load: MERGE on customer_token and valid_from. Too small to benefit from partitions
+    columns: [customer_token, region, segment, marketing_consent, extra_attributes, source_updated_at, source_batch, valid_from, valid_to, is_current, is_inferred, run_id]
+  curated.dim_product:
+    description: Product history (SCD type 2)
+    owner: catalog-team
+    grain: one row per product_id and valid_from
+    cluster: [product_id]
+    load: MERGE on product_id and valid_from. Too small to benefit from partitions
+    columns: [product_id, product_name, category, list_price, source_updated_at, source_batch, valid_from, valid_to, is_current, is_inferred, run_id]
+
+  pii_vault.customers_incoming:
+    description: Customer contact details from the batch being loaded
+    owner: privacy-team
+    grain: one row per customer and snapshot
+    load: Replaced by each run
+    columns: [customer_token, customer_id, name, email, phone, address, updated_at, batch]
+  pii_vault.customers:
+    description: Current contact details. The only warehouse table that links a token to a person
+    owner: privacy-team
+    grain: one row per customer_id
+    cluster: [customer_id]
+    load: MERGE on customer_id. Support looks up one customer at a time
+    columns: [customer_token, customer_id, name, email, phone, address, updated_at, batch]
+
+  ops.partition_status:
+    description: Status of every published order date
+    owner: data-platform-team
+    grain: one row per dataset and partition_date
+    load: MERGE in the same transaction as the data
+    columns: [dataset, partition_date, status, status_reason, row_count, dq_result, processed_at, refreshed_at, finalized_at, revision, run_id]
+  ops.pipeline_runs:
+    description: Published runs
+    owner: data-platform-team
+    grain: one row per run_id
+    load: MERGE in the same transaction as the data
+    columns: [run_id, processed_at, published_at, date_count]
+  ops.dq_results:
+    description: Data quality results, including those of blocked runs
+    owner: data-platform-team
+    grain: one row per run_id and check_name
+    load: Replaced per run_id
+    columns: [run_id, check_name, severity, observed, allowed, passed, checked_at]
+
+  marts.daily_sales_by_region: &mart
+    description: Completed orders and revenue per day and region at order time
+    owner: finance-data-team
+    grain: one row per order_date and region
+    load: Rebuilt after every published run
+    columns: [order_date, region, completed_orders, revenue_usd, orders_missing_fx]
+  marts.frequent_customers:
+    <<: *mart
+    description: Customers with more than five orders in the 30 days up to the run date
+    owner: analytics-team
+    grain: one row per customer_token
+    columns: [customer_token, orders, last_order_date]
+  marts.daily_revenue_growth:
+    <<: *mart
+    description: Revenue per calendar day compared with the day before
+    grain: one row per calendar day
+    columns: [order_date, revenue_usd, previous_revenue_usd, growth]
+  marts.top_products_monthly:
+    <<: *mart
+    description: Ten best-selling products per month, more when products tie
+    grain: one row per month and product_id
+    columns: [month, product_rank, product_id, product_name, revenue_usd]
+  marts.reconciliation_exceptions:
+    <<: *mart
+    description: Orders whose items do not add up, are missing, or have no order, once the grace period is over
+    grain: one row per order_id
+    columns: [order_id, order_date, reconciliation_status, currency, order_total, item_total, difference, run_id]
+  marts.monthly_revenue_by_region:
+    <<: *mart
+    description: Monthly revenue by region at order time next to revenue by current region
+    grain: one row per month and region
+    columns: [month, region, revenue_by_region_at_order, revenue_by_current_region]
+  marts.repeat_purchase_rate:
+    <<: *mart
+    description: Rolling 30-day repeat purchase rate per customer segment
+    owner: analytics-team
+    grain: one row per order_date and segment
+    columns: [order_date, segment, customers, repeat_customers, repeat_rate]
+
+views:
+  marts.marketing_audience:
+    description: Customers who consent to marketing right now. Tokens only
+    owner: marketing-data-team
+    grain: one row per customer_token
+    columns: [customer_token, region, segment]
+  marts.order_status_by_region:
+    description: Live order counts for operations. Reads the same table as finance, so both always agree
+    owner: operations-data-team
+    grain: one row per order_date, region and order_status
+    columns: [order_date, region, order_status, orders, latest_update]
+  marts.finance_daily_sales:
+    description: Daily sales with a status that tells whether the numbers may still change
+    owner: finance-data-team
+    grain: one row per order_date and region
+    columns: [order_date, region, completed_orders, revenue_usd, orders_missing_fx, status, status_reason, revision, refreshed_at]

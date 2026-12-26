@@ -14,7 +14,7 @@ import os
 import re
 import sys
 from collections import defaultdict
-from datetime import date
+from datetime import UTC, date, datetime
 
 from pyspark import StorageLevel
 from pyspark.sql import DataFrame, SparkSession
@@ -62,6 +62,8 @@ class Job:
             u.rstrip("/") for u in (raw, processed, vault, quarantine))
         self.raw_store, self.store = open_store(raw), open_store(processed)
         self.max_bad, self.lookback, self.strategy = max_bad, lookback, strategy
+        # Taken before any input is read: a run with a later time has seen at least the same data.
+        self.processed_at = datetime.now(UTC)
         self.state = State(self.store)
 
     def run(self, sources=SOURCES, first: date | None = None, last: date | None = None,
@@ -84,7 +86,7 @@ class Job:
         if rebuild:
             dates |= {d for d in self.order_dates() if (not first or d >= first) and (not last or d <= last)}
         outputs = self.enrich(dates) if dates else {}
-        manifest = {"run_id": self.run_id, "order_dates": sorted(map(str, dates)), "outputs": outputs,
+        manifest = {"run_id": self.run_id, "processed_at": self.processed_at.isoformat(), "order_dates": sorted(map(str, dates)), "outputs": outputs,
                     "batches": [{k: s[k] for k in ("source", "batch", "rows", "bad", "reasons")} for s in pending],
                     "cleaned": len(cleaned)}
         self.store.replace(f"runs/{self.run_id}.json", json.dumps(manifest, indent=1).encode())
@@ -155,7 +157,7 @@ class Job:
             extra = (F.create_map(*pairs) if pairs else F.create_map()).cast("map<string,string>")
             good = df.filter(~is_bad)
             self.write(good.select(*token, *[F.col(f"_typed_{c}").alias(c) for c in public],
-                                   extra.alias("extra_attributes"), *lineage), f"{self.processed}/clean/{source}", "batch")
+                                   F.to_json(extra).alias("extra_attributes"), *lineage), f"{self.processed}/clean/{source}", "batch")
             # Quarantine never holds personal data: only internal columns, and raw text only for harmless sources.
             sensitive = len(public) < len(rules)
             self.write(df.filter(is_bad).select(
