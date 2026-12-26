@@ -11,7 +11,11 @@ import os
 
 from airflow.providers.google.cloud.hooks.bigquery import BigQueryHook
 from airflow.providers.google.cloud.operators.bigquery import BigQueryCheckOperator, BigQueryInsertJobOperator
-from airflow.providers.google.cloud.operators.dataproc import DataprocCreateBatchOperator
+from airflow.providers.google.cloud.operators.dataproc import (
+    DataprocCreateClusterOperator,
+    DataprocDeleteClusterOperator,
+    DataprocSubmitJobOperator,
+)
 from airflow.sdk import DAG, CronDataIntervalTimetable, Param, task
 from shared import DEFAULTS, PROJECT, RAW_FILES, RAW_ORDERS, REGION, RUN_ID, START, event
 
@@ -23,19 +27,32 @@ BUCKETS = {name: f"gs://{os.environ[f'{name.upper()}_BUCKET']}" for name in ("ra
 LOCATION = os.environ["BQ_LOCATION"]
 
 
-def spark_batch(run_id: str, params: dict) -> dict:
-    args = [f"--{name}={uri}" for name, uri in BUCKETS.items()] + [f"--run-id={run_id}"]
+# One temporary machine with 4 vCPUs. Serverless Spark needs at least 12, which costs more and may exceed a trial quota.
+# It is deleted after every run. If Airflow dies in between, the cluster deletes itself.
+CLUSTER = RUN_ID.replace("dag.dag_id", "dag.dag_id | replace('_', '-')")
+CLUSTER_CONFIG = {
+    "config_bucket": os.environ["PROCESSED_BUCKET"], "temp_bucket": os.environ["PROCESSED_BUCKET"],
+    "gce_cluster_config": {
+        "subnetwork_uri": os.environ["SUBNET"], "service_account": os.environ["SPARK_SERVICE_ACCOUNT"],
+        "service_account_scopes": ["https://www.googleapis.com/auth/cloud-platform"],
+        "internal_ip_only": False},  # to install the packages below. The firewall blocks inbound traffic
+    "master_config": {"num_instances": 1, "machine_type_uri": os.getenv("SPARK_MACHINE", "e2-standard-4"),
+                      "disk_config": {"boot_disk_type": "pd-balanced", "boot_disk_size_gb": 50}},
+    "software_config": {"image_version": "2.2-debian12", "properties": {
+        "dataproc:dataproc.allow.zero.workers": "true",
+        "dataproc:dataproc.logging.stackdriver.job.driver.enable": "true",
+        "dataproc:pip.packages": "PyYAML==6.0.5,google-cloud-storage==3.18.2,google-cloud-secret-manager==2.34.0"}},
+    "lifecycle_config": {"idle_delete_ttl": {"seconds": 600}, "auto_delete_ttl": {"seconds": 3600}},
+}
+
+
+def spark_job(run_id: str, params: dict) -> dict:
+    args = [f"--{name}={uri}" for name, uri in BUCKETS.items()] + [
+        f"--run-id={run_id}", f"--token-key-secret={os.environ['TOKEN_KEY_SECRET']}"]
     if params["from"]:
         args += [f"--from={params['from']}", f"--to={params['to'] or params['from']}", "--reprocess", "--rebuild"]
-    return {
-        "pyspark_batch": {"main_python_file_uri": "file:///app/spark/process.py", "args": args},
-        "runtime_config": {"version": "2.2", "container_image": os.environ["SPARK_IMAGE"], "properties": {
-            "spark.dataproc.driverEnv.TOKEN_KEY_SECRET": os.environ["TOKEN_KEY_SECRET"],
-            "spark.dynamicAllocation.maxExecutors": os.getenv("SPARK_MAX_EXECUTORS", "2")}},
-        "environment_config": {"execution_config": {
-            "service_account": os.environ["SPARK_SERVICE_ACCOUNT"], "subnetwork_uri": os.environ["SUBNET"],
-            "staging_bucket": os.environ["PROCESSED_BUCKET"], "ttl": {"seconds": 2400}}},
-    }
+    code = os.environ["SPARK_CODE"]
+    return {"main_python_file_uri": f"{code}/process.py", "python_file_uris": [f"{code}/code.zip"], "args": args}
 
 
 def load_plan(manifest: dict) -> dict[str, list[dict]]:
@@ -72,8 +89,8 @@ with DAG("process_data", schedule=(RAW_ORDERS | RAW_FILES), start_date=START, ca
         return bool(params["from"]) or has_work(open_store(BUCKETS["raw"]), open_store(BUCKETS["processed"]))
 
     @task
-    def configure(run: str, params: dict) -> dict:
-        return spark_batch(run, params)
+    def configure(run: str, cluster: str, params: dict) -> dict:
+        return {"placement": {"cluster_name": cluster}, "pyspark_job": spark_job(run, params)}
 
     @task(trigger_rule="none_failed")
     def finish(run: str) -> None:
@@ -84,11 +101,13 @@ with DAG("process_data", schedule=(RAW_ORDERS | RAW_FILES), start_date=START, ca
         event("published", run_id=run, dates=len(manifest["order_dates"]), rows=rows, bad_rows=bad,
               bad_share=bad / rows if rows else 0)
 
-    config = configure(RUN_ID)
-    spark = DataprocCreateBatchOperator(
-        task_id="spark", project_id=PROJECT, region=REGION, deferrable=True, batch=config,
-        batch_id=RUN_ID.replace("dag.dag_id", "dag.dag_id | replace('_', '-')") + "-{{ ti.try_number }}")
-    new_data() >> config
+    config = configure(RUN_ID, CLUSTER)
+    where = {"project_id": PROJECT, "region": REGION, "deferrable": True}
+    create = DataprocCreateClusterOperator(
+        task_id="create_cluster", cluster_name=CLUSTER, cluster_config=CLUSTER_CONFIG, **where)
+    spark = DataprocSubmitJobOperator(task_id="spark", job=config, **where)
+    delete = DataprocDeleteClusterOperator(task_id="delete_cluster", cluster_name=CLUSTER, **where)
+    new_data() >> config >> create >> spark >> delete.as_teardown(setups=create)
     staging = bigquery("staging", spark)
     gate = bigquery("gate", staging, retries=0)
     published = bigquery("publish", gate)

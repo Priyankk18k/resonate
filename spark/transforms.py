@@ -1,20 +1,16 @@
 """Transformation logic. Every function takes and returns DataFrames and does no I/O."""
 
-import hashlib
-import hmac
 from datetime import date, timedelta
 
 from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
 from pyspark.sql.types import StringType
 
+from services.common.tokens import customer_token
+
 MONEY = "decimal(18,2)"
 TYPES = {"string": "string", "integer": "int", "decimal": MONEY, "timestamp": "timestamp", "date": "date"}
 FORMATS = {"integer": r"^-?\d+$", "timestamp": r"^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d", "date": r"^\d{4}-\d\d-\d\d$"}
-
-
-def customer_token(key: bytes, customer_id: str) -> str:
-    return hmac.new(key, customer_id.encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def tokenize(key: bytes, column: Column) -> Column:

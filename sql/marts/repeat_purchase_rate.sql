@@ -4,7 +4,7 @@ DELETE FROM marts.repeat_purchase_rate WHERE TRUE;
 INSERT INTO marts.repeat_purchase_rate (order_date, segment, customers, repeat_customers, repeat_rate)
 WITH purchases AS (
   SELECT customer_token, order_date, COUNT(*) AS n
-  FROM curated.fact_orders WHERE order_status = 'completed' GROUP BY 1, 2
+  FROM curated.fact_orders WHERE order_status = 'completed' AND customer_token != 'erased' GROUP BY 1, 2
 ),
 days AS (SELECT DISTINCT order_date AS day FROM purchases),
 windows AS (

@@ -70,6 +70,18 @@ variable "orders_every_minutes" {
   }
 }
 
+variable "spark_machine" {
+  type        = string
+  description = "Size of the temporary one-machine Spark cluster. e2-standard-4 has 4 vCPUs and 16 GB"
+  default     = "e2-standard-4"
+}
+
+variable "tokenization_key_version" {
+  type        = number
+  description = "Raise by one to replace the tokenization key. Read docs/runbook.md first"
+  default     = 1
+}
+
 variable "final_after_days" {
   type        = number
   description = "Days until a date becomes FINAL. Orders can change for 30 days"

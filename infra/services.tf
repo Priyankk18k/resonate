@@ -56,6 +56,12 @@ locals {
       memory  = "512Mi"
       timeout = "2400s"
     }
+    customer-erasure = {
+      env     = merge(local.bigquery, { for name, uri in local.bucket : "${upper(name)}_STORE" => uri })
+      secrets = { TOKEN_KEY = "tokenization-key" }
+      memory  = "2Gi"
+      timeout = "1800s"
+    }
     warehouse = {
       env = merge(local.bigquery, {
         POLICY_TAGS = jsonencode({ for name, tag in google_data_catalog_policy_tag.level : name => tag.name })
@@ -162,7 +168,7 @@ resource "google_cloud_run_v2_job" "job" {
 }
 
 resource "google_cloud_run_v2_job_iam_member" "airflow" {
-  for_each = toset(["file-generator", "file-ingest", "orders-extractor"])
+  for_each = toset(["file-generator", "file-ingest", "orders-extractor", "customer-erasure"])
   name     = google_cloud_run_v2_job.job[each.key].name
   location = var.region
   role     = "roles/run.jobsExecutorWithOverrides"

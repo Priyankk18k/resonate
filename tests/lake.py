@@ -1,5 +1,6 @@
 """A small local data lake filled by the real generators and processed by the real Spark job."""
 
+import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
 
@@ -37,7 +38,7 @@ class Lake:
         d = Delivery(source, day, epoch(day) + DAY + 7200 + late, kind)
         body, path = render(CFG, chaos, d), d.path.replace("landing/", "raw/")
         self.raw.replace(f"{path}/{d.filename}", body)
-        self.raw.replace(f"{path}/_SUCCESS", json.dumps({"file": d.filename, "sha256": str(hash(body))}).encode())
+        self.raw.replace(f"{path}/_SUCCESS", json.dumps({"file": d.filename, "sha256": hashlib.sha256(body).hexdigest()}).encode())
 
     def day(self, day):
         self.orders(day)

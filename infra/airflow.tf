@@ -12,7 +12,8 @@ locals {
     PROCESSED_BUCKET      = google_storage_bucket.data["processed"].name
     VAULT_BUCKET          = google_storage_bucket.data["vault"].name
     QUARANTINE_BUCKET     = google_storage_bucket.data["quarantine"].name
-    SPARK_IMAGE           = "${local.images}/spark:${var.image_tag}"
+    SPARK_CODE            = "gs://${google_storage_bucket.data["processed"].name}/code/${data.archive_file.spark.output_sha256}"
+    SPARK_MACHINE         = var.spark_machine
     SPARK_SERVICE_ACCOUNT = google_service_account.runtime["spark-batch"].email
     VAULT_SERVICE_ACCOUNT = google_service_account.runtime["vault-loader"].email
     TOKEN_KEY_SECRET      = google_secret_manager_secret_version.generated["tokenization-key"].name
@@ -59,6 +60,6 @@ resource "google_compute_instance" "airflow" {
   }
   depends_on = [
     google_project_iam_member.runtime, google_secret_manager_secret_iam_member.reader,
-    google_secret_manager_secret_version.webhook, google_cloud_run_v2_job.job,
+    google_secret_manager_secret_version.webhook, google_cloud_run_v2_job.job, google_storage_bucket_object.spark,
   ]
 }

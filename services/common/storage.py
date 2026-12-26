@@ -23,6 +23,7 @@ class Store(Protocol):
     def read(self, path: str) -> bytes | None: ...
     def head(self, path: str, size: int = 65536) -> bytes: ...
     def list(self, prefix: str) -> list[str]: ...
+    def delete(self, path: str) -> None: ...
 
 
 class LocalStore:
@@ -61,6 +62,9 @@ class LocalStore:
         files = (p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_file())
         return sorted(p for p in files if p.startswith(prefix) and not p.endswith(".tmp"))
 
+    def delete(self, path: str) -> None:
+        (self.root / path).unlink()
+
 
 class GcsStore:
     def __init__(self, bucket: str, client=None):
@@ -92,6 +96,9 @@ class GcsStore:
 
     def list(self, prefix: str) -> list[str]:
         return sorted(b.name for b in self.bucket.client.list_blobs(self.bucket, prefix=prefix))
+
+    def delete(self, path: str) -> None:
+        self.bucket.blob(path).delete()
 
 
 def open_store(uri: str) -> Store:

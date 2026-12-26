@@ -86,7 +86,8 @@ class Job:
         if rebuild:
             dates |= {d for d in self.order_dates() if (not first or d >= first) and (not last or d <= last)}
         outputs = self.enrich(dates) if dates else {}
-        manifest = {"run_id": self.run_id, "processed_at": self.processed_at.isoformat(), "order_dates": sorted(map(str, dates)), "outputs": outputs,
+        manifest = {"run_id": self.run_id, "processed_at": self.processed_at.isoformat(),
+                    "order_dates": sorted(map(str, dates)), "outputs": outputs,
                     "batches": [{k: s[k] for k in ("source", "batch", "rows", "bad", "reasons")} for s in pending],
                     "cleaned": len(cleaned)}
         self.store.replace(f"runs/{self.run_id}.json", json.dumps(manifest, indent=1).encode())
@@ -134,6 +135,11 @@ class Job:
         df = T.validate(df, contract)
         if "customer_id" in rules:
             df = df.withColumn("customer_token", T.tokenize(self.key, F.col("_typed_customer_id")))
+            # Customers who asked to be deleted (services/customer_erasure), in case the source sends them again.
+            if erased := [p.removeprefix("erased/") for p in self.store.list("erased/")]:
+                gone = F.coalesce(F.col("customer_token").isin(erased), F.lit(False))
+                df = df.filter(~gone) if source == "customers" else df.withColumn(
+                    "customer_token", F.when(gone, "erased").otherwise(F.col("customer_token")))
         df = df.persist(StorageLevel.MEMORY_AND_DISK)
         try:
             is_bad = F.size("_reasons") > 0
@@ -307,9 +313,9 @@ class Job:
         return outputs
 
 
-def tokenization_key() -> bytes:
-    """TOKEN_KEY_SECRET is a Secret Manager version name. TOKEN_KEY is only for local runs."""
-    if name := os.getenv("TOKEN_KEY_SECRET"):
+def tokenization_key(name: str | None) -> bytes:
+    """name is a Secret Manager version. TOKEN_KEY is only for local runs."""
+    if name:
         from google.cloud import secretmanager
 
         return secretmanager.SecretManagerServiceClient().access_secret_version(name=name).payload.data
@@ -320,6 +326,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ("raw", "processed", "vault", "quarantine", "run-id"):
         parser.add_argument(f"--{name}", required=True)
+    parser.add_argument("--token-key-secret", help="Secret Manager version that holds the tokenization key")
     parser.add_argument("--sources", nargs="+", choices=SOURCES, default=SOURCES)
     parser.add_argument("--from", dest="first", type=date.fromisoformat, help="first raw date to consider")
     parser.add_argument("--to", dest="last", type=date.fromisoformat, help="last raw date to consider")
@@ -331,7 +338,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logs.configure("spark-process", run_id=args.run_id)
     try:
-        job = Job(spark_session(), args.raw, args.processed, args.vault, args.quarantine, tokenization_key(),
+        job = Job(spark_session(), args.raw, args.processed, args.vault, args.quarantine,
+                  tokenization_key(args.token_key_secret),
                   args.run_id, args.max_bad_fraction, args.lookback_days, args.customer_join)
         job.run(args.sources, args.first, args.last, args.reprocess, args.rebuild)
         return 0

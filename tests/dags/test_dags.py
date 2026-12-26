@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("airflow")
 ROOT = Path(__file__).parents[2]
 NAMES = ("PROJECT_ID", "REGION", "BQ_LOCATION", "LANDING_BUCKET", "RAW_BUCKET", "PROCESSED_BUCKET", "VAULT_BUCKET",
-         "QUARANTINE_BUCKET", "SPARK_IMAGE", "SPARK_SERVICE_ACCOUNT", "VAULT_SERVICE_ACCOUNT", "TOKEN_KEY_SECRET", "SUBNET")
+         "QUARANTINE_BUCKET", "SPARK_CODE", "SPARK_SERVICE_ACCOUNT", "VAULT_SERVICE_ACCOUNT", "TOKEN_KEY_SECRET", "SUBNET")
 
 
 @pytest.fixture(scope="module")
@@ -22,7 +22,9 @@ def dags():
 
 
 def test_every_task_has_retries_timeouts_and_alerts(dags):
-    assert set(dags) == {"orders", "bootstrap", "freshness", "daily_files", "weekly_products", "late_files", "process_data", "daily_close"}
+    assert set(dags) == {"orders", "bootstrap", "backfill_orders", "freshness",
+                         "daily_files", "weekly_products", "late_files", "process_data", "daily_close",
+                         "erase_customer"}
     for dag in dags.values():
         for t in dag.tasks:
             assert t.on_failure_callback, t.task_id
@@ -38,7 +40,7 @@ def test_nothing_is_published_before_the_quality_gate(dags):
 
 
 def test_plan_turns_a_spark_run_into_bigquery_jobs(dags):
-    from publish import load_plan, spark_batch
+    from publish import load_plan, spark_job
 
     manifest = {"run_id": "r", "processed_at": "2026-12-01T00:00:00+00:00", "order_dates": ["2026-11-30"],
                 "outputs": {t: f"gs://b/{t}/run=r" for t in ("orders", "order_lines")},
@@ -46,5 +48,5 @@ def test_plan_turns_a_spark_run_into_bigquery_jobs(dags):
     plan = load_plan(manifest)
     assert {k: len(v) for k, v in plan.items()} == {
         "staging": 4, "gate": 1, "publish": 1, "marts": 7, "vault_load": 1, "vault_merge": 1}
-    args = spark_batch("r", {"from": "2026-12-01", "to": None})["pyspark_batch"]["args"]
+    args = spark_job("r", {"from": "2026-12-01", "to": None})["args"]
     assert {"--from=2026-12-01", "--to=2026-12-01", "--rebuild"} <= set(args)

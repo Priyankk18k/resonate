@@ -13,7 +13,7 @@ steps:
   - {<<: *build, id: status-api, env: [NAME=status-api, FILE=services/status_api/Dockerfile]}
   - {<<: *build, id: pii-lookup, env: [NAME=pii-lookup, FILE=services/pii_lookup/Dockerfile]}
   - {<<: *build, id: warehouse, env: [NAME=warehouse, FILE=warehouse/Dockerfile]}
-  - {<<: *build, id: spark, env: [NAME=spark, FILE=spark/Dockerfile]}
+  - {<<: *build, id: customer-erasure, env: [NAME=customer-erasure, FILE=services/customer_erasure/Dockerfile]}
   - {<<: *build, id: airflow, env: [NAME=airflow, FILE=airflow/Dockerfile]}
 serviceAccount: projects/$PROJECT_ID/serviceAccounts/builder@$PROJECT_ID.iam.gserviceaccount.com
 options:

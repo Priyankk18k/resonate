@@ -24,8 +24,8 @@ services:
     restart: on-failure
     depends_on:
       postgres: {condition: service_healthy}
-    # 4 slots at 1 request a second each stay below the API limit of 5.
-    command: [bash, -c, "airflow db migrate && airflow pools set orders_api 4 'Orders API rate limit'"]
+    # A waiting job must keep its slot, hence --include-deferred. 4 slots at 1 request a second each stay below the API limit of 5.
+    command: [bash, -c, "airflow db migrate && airflow pools set --include-deferred orders_api 4 'Orders API rate limit'"]
   api:
     <<: *airflow
     command: [api-server]

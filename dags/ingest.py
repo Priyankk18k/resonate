@@ -10,9 +10,10 @@ Late items policy
 import os
 from datetime import UTC, datetime, timedelta
 
+from airflow.providers.google.cloud.operators.cloud_run import CloudRunExecuteJobOperator
 from airflow.providers.google.cloud.sensors.gcs import GCSObjectExistenceSensor
-from airflow.sdk import DAG, CronDataIntervalTimetable, TriggerRule
-from shared import DEFAULTS, RAW_FILES, RAW_ORDERS, RUN_ID, START, cloud_run_job
+from airflow.sdk import DAG, CronDataIntervalTimetable, Param, TriggerRule, task
+from shared import DEFAULTS, PROJECT, RAW_FILES, RAW_ORDERS, REGION, RUN_ID, START, cloud_run_job
 
 LANDING = os.environ["LANDING_BUCKET"]
 
@@ -55,6 +56,21 @@ with DAG("bootstrap", schedule="@once", start_date=START, max_active_runs=1, def
             ["--logical-date", (START - history * (4 - n) / 4).isoformat(), "--window-minutes",
              str(int(history.total_seconds() / 240)), "--run-id", f"history-{n}"],
             pool="orders_api", outlets=[RAW_ORDERS])
+
+with DAG("backfill_orders", schedule=None, start_date=START, max_active_runs=1, default_args=DEFAULTS, tags=["ingest"],
+         doc_md="Extracts any date range again, one window per day, four days at a time.",
+         params={"from": Param(type="string", format="date"), "to": Param(type="string", format="date")}):
+
+    @task
+    def days(params: dict) -> list[dict]:
+        first, last = (datetime.fromisoformat(params[k]).replace(tzinfo=UTC) for k in ("from", "to"))
+        found = [first + timedelta(n) for n in range((last - first).days + 1)]
+        return [{"container_overrides": [{"args": [
+            "--logical-date", d.isoformat(), "--window-minutes", "1440", "--run-id", f"backfill-{d:%Y%m%d}"]}]} for d in found]
+
+    CloudRunExecuteJobOperator.partial(
+        task_id="extract_day", project_id=PROJECT, region=REGION, job_name="orders-extractor", deferrable=True,
+        pool="orders_api", outlets=[RAW_ORDERS]).expand(overrides=days())
 
 with DAG("daily_files", schedule=CronDataIntervalTimetable("0 2 * * *", timezone="UTC"), start_date=START,
          catchup=False, max_active_runs=1, default_args=DEFAULTS, tags=["ingest"], doc_md=__doc__):

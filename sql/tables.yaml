@@ -88,6 +88,10 @@ columns:
   lookup_id: [STRING, internal, ID of one contact lookup]
   looked_up_at: [TIMESTAMP, internal, When the lookup happened]
   actor: [STRING, internal, Email of the person who looked]
+  request_id: [STRING, internal, ID of the deletion request]
+  step: [STRING, internal, "erase, or verify for the check afterwards"]
+  layer: [STRING, internal, Storage folder or table that was searched]
+  found: [INT64, internal, Rows of the customer that were found and erased. Must be 0 for verify]
   outcome: [STRING, internal, "found, not_found, invalid_id or error"]
 
 tables:
@@ -161,6 +165,13 @@ tables:
     grain: one row per lookup
     load: Appended by pii-lookup. Audit records are never updated by the service
     columns: [lookup_id, looked_up_at, actor, customer_id, outcome]
+
+  audit.erasures:
+    description: Evidence for deletion requests. The token proves which customer it was only to whoever holds the key
+    owner: privacy-team
+    grain: one row per request, layer and pass
+    load: Appended by customer-erasure
+    columns: [request_id, customer_token, step, layer, found, checked_at]
 
   ops.partition_status:
     description: Status of every published order date

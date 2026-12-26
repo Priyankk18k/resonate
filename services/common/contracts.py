@@ -1,11 +1,10 @@
 """Loads data contracts and detects schema drift before any data is processed."""
 
-import os
 from pathlib import Path
 
 import yaml
 
-FOLDER = Path(os.getenv("CONTRACTS_DIR", Path(__file__).parents[2] / "contracts"))
+FOLDER = Path(__file__).parents[2] / "contracts"
 
 
 class BreakingSchemaChange(Exception):
@@ -13,7 +12,7 @@ class BreakingSchemaChange(Exception):
 
 
 def load(source: str) -> dict:
-    return yaml.safe_load((FOLDER / f"{source}.yaml").read_text())
+    return yaml.safe_load(__loader__.get_data(str(FOLDER / f"{source}.yaml")))  # also works inside Spark's code.zip
 
 
 def check_columns(contract: dict, actual: list[str]) -> list[str]:

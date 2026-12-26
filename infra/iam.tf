@@ -11,6 +11,7 @@ locals {
     spark-batch      = "Dataproc batches"
     vault-loader     = "Loads the PII vault"
     warehouse        = "Creates warehouse tables"
+    customer-erasure = "Deletes customers on request"
     scheduler        = "Starts the file generator"
     builder          = "Builds images"
   }
@@ -20,20 +21,23 @@ locals {
     "airflow/artifactregistry.reader", "spark-batch/dataproc.worker", "spark-batch/artifactregistry.reader",
     "vault-loader/bigquery.jobUser", "warehouse/bigquery.jobUser", "warehouse/datacatalog.viewer",
     "status-api/bigquery.jobUser", "pii-lookup/bigquery.jobUser", "builder/artifactregistry.writer",
-    "builder/logging.logWriter", "builder/storage.objectViewer",
+    "customer-erasure/bigquery.jobUser", "builder/logging.logWriter", "builder/storage.objectViewer",
   ]
 
   bucket_roles = [
     "landing/file-generator/objectUser", "landing/file-ingest/objectViewer", "raw/file-ingest/objectUser",
     "raw/orders-extractor/objectUser", "raw/spark-batch/objectViewer", "processed/spark-batch/objectUser",
     "processed/airflow/objectUser", "vault/spark-batch/objectUser", "vault/vault-loader/objectViewer",
-    "quarantine/spark-batch/objectUser",
+    "quarantine/spark-batch/objectUser", "landing/customer-erasure/objectUser", "raw/customer-erasure/objectUser",
+    "processed/customer-erasure/objectUser", "vault/customer-erasure/objectUser",
+    "quarantine/customer-erasure/objectUser",
   ]
 
   dataset_roles = [
     "staging/airflow/dataEditor", "curated/airflow/dataEditor", "marts/airflow/dataEditor", "ops/airflow/dataEditor",
     "pii_vault/vault-loader/dataEditor", "pii_vault/pii-lookup/dataViewer", "audit/pii-lookup/dataEditor",
-    "ops/status-api/dataViewer",
+    "ops/status-api/dataViewer", "staging/customer-erasure/dataEditor", "curated/customer-erasure/dataEditor",
+    "marts/customer-erasure/dataEditor", "pii_vault/customer-erasure/dataEditor", "audit/customer-erasure/dataEditor",
   ]
 
   # People. Nobody gets the vault: support staff go through pii-lookup, which audits every call.
@@ -105,7 +109,9 @@ resource "google_project_iam_member" "persona_queries" {
 }
 
 resource "google_data_catalog_policy_tag_iam_member" "reader" {
-  for_each   = toset(["pii/vault-loader", "pii/pii-lookup", "restricted/airflow"])
+  for_each = toset([
+    "pii/vault-loader", "pii/pii-lookup", "pii/customer-erasure", "restricted/airflow", "restricted/customer-erasure",
+  ])
   policy_tag = google_data_catalog_policy_tag.level[split("/", each.key)[0]].name
   role       = "roles/datacatalog.categoryFineGrainedReader"
   member     = google_service_account.runtime[split("/", each.key)[1]].member

@@ -49,4 +49,4 @@ step "Warehouse tables"
 gcloud run jobs execute warehouse --project "$project" --region "$region" --wait
 
 tf output
-step "Done. Airflow starts by itself and loads the history."
+step "Done. To save credit between sessions, see 'Pause' in docs/runbook.md. Airflow starts by itself and loads the history."
