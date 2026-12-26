@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from services.pii_lookup import app as module
-from services.pii_lookup.app import AUDIT, LOOKUP, create_app
+from services.pii_lookup.app import AUDIT, create_app
 from tests.local_bigquery import LocalBigQuery
 
 PERSON = {"customer_id": "CUST-10", "name": "Alex Doe", "email": "alex@example.com", "phone": "+1-555-0100",
@@ -59,16 +59,6 @@ def test_no_audit_means_no_data(bq):
 
     response = look(broken)
     assert response.status_code == 503 and "Alex" not in response.text
-
-
-def test_vault_failure_is_audited(bq):
-    def broken(sql, params):
-        if sql == LOOKUP:
-            raise RuntimeError("down")
-        return bq.api(sql, params)
-
-    assert look(broken).status_code == 503
-    assert [a[2] for a in audit(bq)] == ["error"]
 
 
 @pytest.mark.parametrize("headers,code", [

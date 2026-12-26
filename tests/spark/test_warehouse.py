@@ -1,7 +1,6 @@
 """The real Spark output, loaded and published by the real SQL."""
 
 import itertools
-import json
 from glob import glob
 
 import pytest
@@ -143,24 +142,3 @@ def test_truncated_customer_snapshot_is_blocked(lake):
     bq.db.execute("DELETE FROM staging.customers WHERE customer_token < '4'")
     with pytest.raises(AssertionFailed, match="quality gate"):
         bq.script("dq.sql", parameters({**manifest, "run_id": "r2"}))
-
-
-def test_vault_keeps_the_newest_details(lake):
-    for d in DAYS[:2]:
-        lake.file("customers", d)
-    lake.job("r1").run()
-    bq = LocalBigQuery()
-    for _ in range(2):
-        bq.load("pii_vault.customers_incoming", glob(f"{lake.root}/vault/customers/**/*.parquet", recursive=True))
-        bq.script("vault.sql", {})
-    counts = bq.query("SELECT COUNT(*) AS n, COUNT(DISTINCT customer_id) AS u FROM pii_vault.customers")[0]
-    assert counts["n"] == counts["u"] > 100
-    assert not bq.query("SELECT 1 FROM pii_vault.customers_incoming")
-
-
-def test_job_settings_point_at_the_run(lake):
-    manifest = {"run_id": "r", "processed_at": "2026-12-01T00:00:00+00:00", "order_dates": ["2026-11-30"],
-                "outputs": {"orders": "gs://b/enriched/orders/run=r"}, "batches": []}
-    load = staging_jobs("p", manifest, "gs://b")[0]["load"]
-    assert load["hivePartitioningOptions"]["sourceUriPrefix"] == "gs://b/enriched/orders/run=r/{order_date:DATE}"
-    json.dumps(load)

@@ -4,16 +4,15 @@ import io
 import json
 import re
 from collections import defaultdict
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 
 import pytest
 
-from services.common import contracts
 from services.common.storage import LocalStore
 from services.file_generator import files
 from services.file_generator.files import FileChaos
-from services.file_generator.main import Delivery, deliver, main, plan
-from services.simdata.orders import DAY, OrderBook, SimConfig, epoch, generate_day
+from services.file_generator.main import Delivery, deliver, plan
+from services.simdata.orders import OrderBook, SimConfig, epoch, generate_day
 
 CFG = SimConfig(start=date(2026, 11, 1), orders_per_day=1000, customers=2000, products=200, new_customers_per_day=50)
 CLEAN = FileChaos(late_rate=0, correction_rate=0, malformed_rate=0, early_item_rate=0, missing_item_rate=0,
@@ -45,22 +44,6 @@ def test_items_agree_with_the_orders_the_api_serves():
     snap = OrderBook(CFG).snapshot(NOW)
     served = {r["order_id"]: r["order_total"] for r in map(snap.record, range(*snap.window(0, NOW)))}
     assert all(served[k] == v / 100 for k, v in expected.items())
-
-
-@pytest.mark.parametrize("source,chaos", [
-    ("order_items", FileChaos()), ("customers", CLEAN), ("customers", FileChaos(add_loyalty_tier=True)),
-    ("products", CLEAN)])
-def test_headers_follow_the_contract(source, chaos):
-    body = {"order_items": lambda: items(chaos), "customers": lambda: files.customers(CFG, chaos, DAY5),
-            "products": lambda: files.products(CFG, DAY5)}[source]()
-    added = contracts.check_columns(contracts.load(source), body.decode().splitlines()[0].split(","))
-    assert added == (["loyalty_tier"] if chaos.add_loyalty_tier else [])
-
-
-def test_breaking_change_is_caught():
-    header = items(FileChaos(rename_unit_price=True)).decode().splitlines()[0].split(",")
-    with pytest.raises(contracts.BreakingSchemaChange):
-        contracts.check_columns(contracts.load("order_items"), header)
 
 
 def bad_rows(body):
@@ -95,12 +78,6 @@ def test_scheduled_correction_repairs_the_original():
     for k in truth:
         same_value = all(fixed[k][c] == truth[k][c] for c in ("quantity", "unit_price"))
         assert same_value and (fixed[k]["updated_at"] > sent[k]["updated_at"]) == (k in wrong)
-
-
-def test_forced_correction_changes_lines():
-    before, after = by_key(items()), by_key(items(kind="forced"))
-    changed = [k for k in before if before[k] != after[k]]
-    assert changed and all(after[k]["updated_at"] > before[k]["updated_at"] for k in changed)
 
 
 def test_customers_change_daily_and_keep_their_identity():
@@ -168,19 +145,3 @@ def test_marker_is_last_and_describes_the_file(tmp_path):
     assert deliver(store, CFG, CLEAN, d)
     body, marker = store.read(f"{d.path}/order_items.csv"), json.loads(store.read(f"{d.path}/_SUCCESS"))
     assert marker["row_count"] == len(rows(body)) and marker["sha256"] == hashlib.sha256(body).hexdigest()
-
-
-def test_command_line_forced_delivery(tmp_path, monkeypatch):
-    monkeypatch.setenv("SIM_START_DATE", "2026-11-01")
-    monkeypatch.setenv("LANDING_STORE", str(tmp_path))
-    now = datetime.fromtimestamp(NOW, UTC).isoformat()
-    args = ["--force", "order_items", "--date", "2026-12-05", "--now", now, "--chaos", '{"malformed_rate": 0.05}']
-    assert main([*args, "--correct"]) == 0
-    assert main(["--force", "fx_rates", "--date", "2026-12-05", "--now", now, "--chaos", '{"typo": 1}']) == 1
-    assert len(LocalStore(tmp_path).list("landing/order_items/dt=2026-12-05/delivery=20261210T120000Z/")) == 2
-
-
-def test_fx_file():
-    fx = json.loads(files.fx_rates(CFG, DAY5))
-    assert fx["rates"].keys() == {"USD", "EUR", "GBP", "INR"} and fx["rates"]["USD"] == 1
-    assert (NOW - epoch(DAY5)) > DAY

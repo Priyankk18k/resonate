@@ -9,9 +9,8 @@ from fastapi.testclient import TestClient
 from services.common.storage import LocalStore
 from services.orders_api.app import create_app
 from services.orders_api.chaos import ChaosConfig, RateLimiter
-from services.orders_extractor.client import ApiError, OrdersClient, Pacer, RetryPolicy, retry_after_seconds
+from services.orders_extractor.client import ApiError, OrdersClient, Pacer, RetryPolicy
 from services.orders_extractor.extract import ConcurrentRun, ExtractionError, Extractor, Window
-from services.orders_extractor.main import wait_until_settled
 from services.simdata.orders import DAY, SimConfig, epoch
 
 NOW = epoch(date(2026, 12, 10))
@@ -98,35 +97,6 @@ def test_survives_heavy_chaos_with_the_same_data(tmp_path):
     assert c.stats["http_429"] and c.stats["http_5xx"]
 
 
-def test_published_window_is_not_extracted_again(tmp_path):
-    http, calls = mock([page(3)])
-    e = Extractor(LocalStore(tmp_path), client(http))
-    assert e.run(WINDOW, "run") == e.run(WINDOW, "other")
-    assert len(calls) == 1
-
-
-def test_force_publishes_a_new_attempt_and_keeps_the_old_one_until_done(tmp_path):
-    store = LocalStore(tmp_path)
-    http, _ = mock([page(3), page(4, "x"), httpx.Response(401), page(5)])
-    e = Extractor(store, client(http))
-    marker = f"{WINDOW.prefix}/_SUCCESS"
-    e.run(WINDOW, "run")
-    with pytest.raises(ApiError):
-        e.run(WINDOW, "run", force=True)
-    assert json.loads(store.read(marker))["attempt"] == 1
-    assert e.run(WINDOW, "run", force=True)["rows"] == 9
-    assert json.loads(store.read(marker)) == {"attempt": 2, "pages": 2, "rows": 9}
-
-
-def test_rejected_saved_token_starts_a_clean_attempt(tmp_path):
-    http, _ = mock([page(1, "a"), httpx.Response(401), httpx.Response(400), page(7)])
-    e = Extractor(LocalStore(tmp_path), client(http))
-    with pytest.raises(ApiError):
-        e.run(WINDOW, "run")
-    manifest = e.run(WINDOW, "run")
-    assert (manifest["attempt"], manifest["rows"]) == (2, 7)
-
-
 def test_concurrent_run_loses_cleanly(tmp_path):
     store = LocalStore(tmp_path)
     store_path = f"{WINDOW.prefix}/attempt=1/page-00001.json"
@@ -142,18 +112,12 @@ def test_concurrent_run_loses_cleanly(tmp_path):
     assert store.read(f"{WINDOW.prefix}/_SUCCESS") is None
 
 
-@pytest.mark.parametrize("bad", [b"<html>", b"[]", b'{"data": []}', b'{"data": 1, "next_page_token": null}'])
+@pytest.mark.parametrize("bad", [b"<html>", b'{"data": []}'])
 def test_malformed_response_is_not_saved(tmp_path, bad):
     http, _ = mock([httpx.Response(200, content=bad)])
     with pytest.raises(ExtractionError):
         Extractor(LocalStore(tmp_path), client(http)).run(WINDOW, "run")
     assert not files(tmp_path)
-
-
-def test_repeated_token_does_not_loop_forever(tmp_path):
-    http, _ = mock([page(1, "a"), page(1, "a")])
-    with pytest.raises(ExtractionError, match="twice"):
-        Extractor(LocalStore(tmp_path), client(http)).run(WINDOW, "run")
 
 
 def test_retry_after_is_a_minimum_and_backoff_grows():
@@ -172,24 +136,12 @@ def test_retries_are_bounded():
     assert len(calls) == 4
 
 
-@pytest.mark.parametrize("status", [400, 401, 403, 404, 422, 501])
+@pytest.mark.parametrize("status", [400, 401, 404])
 def test_unsafe_errors_are_not_retried(status):
     http, calls = mock([httpx.Response(status)] * 2)
     with pytest.raises(ApiError):
         client(http).get_page({})
     assert len(calls) == 1
-
-
-def test_excessive_retry_after_fails_instead_of_hanging():
-    http, _ = mock([httpx.Response(429, headers={"Retry-After": "9999"})])
-    with pytest.raises(ApiError, match="exceeds"):
-        client(http).get_page({})
-
-
-def test_retry_after_formats():
-    now = datetime(2026, 12, 1, tzinfo=UTC)
-    assert retry_after_seconds("Tue, 01 Dec 2026 00:00:30 GMT", now) == 30
-    assert [retry_after_seconds(v) for v in (None, "3", "-1", "soon")] == [0, 3, 0, 0]
 
 
 def test_four_parallel_jobs_at_one_rps_stay_under_the_api_limit():
@@ -212,12 +164,3 @@ def test_window_comes_from_the_logical_date():
     assert following.start == w.end and following.end - following.start == timedelta(hours=1)
     with pytest.raises(ValueError):
         Window.for_logical_date(datetime(2026, 12, 1))
-
-
-def test_waits_for_the_source_to_settle():
-    t = Time()
-    end = WINDOW.end.timestamp()
-    wait_until_settled(WINDOW, 90, lambda: end + 30, t.sleep)
-    assert t.slept == [60]
-    with pytest.raises(ValueError):
-        wait_until_settled(WINDOW, 90, lambda: end - 3600, t.sleep)

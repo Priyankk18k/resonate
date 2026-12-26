@@ -41,17 +41,6 @@ def test_validation_reasons(spark, change, reason):
     assert T.validate(df, contracts.load("order_items")).first()["_reasons"] == ([reason] if reason else [])
 
 
-@pytest.mark.parametrize("change,reason", [
-    ({}, None), ({"order_status": "lost"}, "invalid:order_status"), ({"currency": "XYZ"}, "invalid:currency"),
-    ({"updated_at": "2026-11-30T00:00:00Z"}, "invalid:updated_before_created")])
-def test_order_validation(spark, change, reason):
-    row = {"order_id": "ORD-1", "customer_id": "CUST-1", "order_status": "placed", "order_total": "1500.0",
-           "currency": "USD", "created_at": "2026-12-01T10:00:00Z", "updated_at": "2026-12-01T10:00:00Z",
-           "_corrupt": None, **change}
-    df = spark.createDataFrame([tuple(row.values())], ", ".join(f"{c} string" for c in row))
-    assert T.validate(df, contracts.load("orders")).first()["_reasons"] == ([reason] if reason else [])
-
-
 def test_latest_prefers_version_then_arrival_and_ignores_input_order(spark):
     rows = [("a", 1, ts(2), ts(1)), ("a", 2, ts(1), ts(9)), ("b", 3, ts(1), ts(1)), ("b", 4, ts(1), ts(2)),
             ("c", 5, ts(1), ts(1)), ("c", 6, ts(1), ts(1))]

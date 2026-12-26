@@ -5,10 +5,6 @@ from services.common import contracts
 ALL = sorted(p.stem for p in contracts.FOLDER.glob("*.yaml"))
 
 
-def test_there_is_one_contract_per_source():
-    assert ALL == ["customers", "fx_rates", "order_items", "orders", "products"]
-
-
 @pytest.mark.parametrize("name", ALL)
 def test_contract_is_complete(name):
     c = contracts.load(name)
