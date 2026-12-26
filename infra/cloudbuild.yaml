@@ -1,12 +1,16 @@
 # Builds every image in parallel. The source is a git archive, so an image always matches a commit.
+# BuildKit runs in its own container, because the default Docker engine cannot unpack the zstd layers of the Airflow image.
 steps:
+  - id: buildkit
+    name: &docker gcr.io/cloud-builders/docker:29
+    args: [buildx, create, --name, images, --driver, docker-container, --bootstrap, --use]
   - &build
     id: orders-api
-    name: gcr.io/cloud-builders/docker
-    waitFor: ["-"]
+    name: *docker
+    waitFor: [buildkit]
     env: [NAME=orders-api, FILE=services/orders_api/Dockerfile]
     entrypoint: bash
-    args: [-c, 'docker build -q -t "$_REPO/$$NAME:$_TAG" -f "$$FILE" . && docker push -q "$_REPO/$$NAME:$_TAG"']
+    args: [-c, 'docker buildx build --progress=plain --provenance=false --push -t "$_REPO/$$NAME:$_TAG" -f "$$FILE" .']
   - {<<: *build, id: file-generator, env: [NAME=file-generator, FILE=services/file_generator/Dockerfile]}
   - {<<: *build, id: file-ingest, env: [NAME=file-ingest, FILE=services/file_ingest/Dockerfile]}
   - {<<: *build, id: orders-extractor, env: [NAME=orders-extractor, FILE=services/orders_extractor/Dockerfile]}
