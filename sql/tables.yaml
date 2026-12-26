@@ -85,6 +85,10 @@ columns:
   repeat_customers: [INT64, internal, Customers with two or more completed orders in those 30 days]
   repeat_rate: [FLOAT64, internal, Repeat customers divided by customers]
   latest_update: [TIMESTAMP, internal, Newest source change included]
+  lookup_id: [STRING, internal, ID of one contact lookup]
+  looked_up_at: [TIMESTAMP, internal, When the lookup happened]
+  actor: [STRING, internal, Email of the person who looked]
+  outcome: [STRING, internal, "found, not_found, invalid_id or error"]
 
 tables:
   staging.orders: &staging
@@ -150,6 +154,13 @@ tables:
     cluster: [customer_id]
     load: MERGE on customer_id. Support looks up one customer at a time
     columns: [customer_token, customer_id, name, email, phone, address, updated_at, batch]
+
+  pii_vault.access_log:
+    description: Audit record of every contact lookup
+    owner: privacy-team
+    grain: one row per lookup
+    load: Appended by pii-lookup. Audit records are never updated by the service
+    columns: [lookup_id, looked_up_at, actor, customer_id, outcome]
 
   ops.partition_status:
     description: Status of every published order date

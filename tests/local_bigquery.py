@@ -44,6 +44,12 @@ class LocalBigQuery:
         names = [c[0] for c in result.description]
         return [dict(zip(names, row, strict=True)) for row in result.fetchall()]
 
+    def api(self, sql: str, params: dict[str, tuple]) -> list[dict]:
+        """Same signature as services.common.bq.Query."""
+        for name, (kind, value) in params.items():
+            sql = re.sub(rf"@{name}\b", lambda _, k=kind, v=value: literal(k, v), sql)
+        return self.query(sql)
+
     def script(self, file: str, params: dict[str, tuple]) -> None:
         text = re.sub(r"--[^\n]*", "", (SQL / file).read_text())
         for name, (kind, value) in params.items():

@@ -1,0 +1,289 @@
+{
+    "openapi": "3.1.0",
+    "info": {
+        "title": "Data status API",
+        "version": "1.0.0"
+    },
+    "paths": {
+        "/health": {
+            "get": {
+                "summary": "Health",
+                "operationId": "health_health_get",
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "title": "Response Health Health Get"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/datasets/{name}/partitions/{day}": {
+            "get": {
+                "summary": "Partition",
+                "operationId": "partition_v1_datasets__name__partitions__day__get",
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "title": "Name"
+                        }
+                    },
+                    {
+                        "name": "day",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "date",
+                            "title": "Day"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Partition"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/datasets/{name}/freshness": {
+            "get": {
+                "summary": "Freshness",
+                "operationId": "freshness_v1_datasets__name__freshness_get",
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "title": "Name"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Freshness"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "DataQuality": {
+                "properties": {
+                    "result": {
+                        "type": "string",
+                        "title": "Result"
+                    },
+                    "failed_checks": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Failed Checks"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "result",
+                    "failed_checks"
+                ],
+                "title": "DataQuality"
+            },
+            "Freshness": {
+                "properties": {
+                    "dataset": {
+                        "type": "string",
+                        "title": "Dataset"
+                    },
+                    "last_refreshed_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "title": "Last Refreshed At"
+                    },
+                    "data_as_of": {
+                        "type": "string",
+                        "format": "date-time",
+                        "title": "Data As Of"
+                    },
+                    "minutes_behind": {
+                        "type": "integer",
+                        "title": "Minutes Behind"
+                    },
+                    "latest_partition": {
+                        "type": "string",
+                        "format": "date",
+                        "title": "Latest Partition"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "dataset",
+                    "last_refreshed_at",
+                    "data_as_of",
+                    "minutes_behind",
+                    "latest_partition"
+                ],
+                "title": "Freshness"
+            },
+            "HTTPValidationError": {
+                "properties": {
+                    "detail": {
+                        "items": {
+                            "$ref": "#/components/schemas/ValidationError"
+                        },
+                        "type": "array",
+                        "title": "Detail"
+                    }
+                },
+                "type": "object",
+                "title": "HTTPValidationError"
+            },
+            "Partition": {
+                "properties": {
+                    "dataset": {
+                        "type": "string",
+                        "title": "Dataset"
+                    },
+                    "partition_date": {
+                        "type": "string",
+                        "format": "date",
+                        "title": "Partition Date"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "PROVISIONAL",
+                            "FINAL"
+                        ],
+                        "title": "Status"
+                    },
+                    "status_reason": {
+                        "type": "string",
+                        "title": "Status Reason"
+                    },
+                    "last_refreshed_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "title": "Last Refreshed At"
+                    },
+                    "row_count": {
+                        "type": "integer",
+                        "title": "Row Count"
+                    },
+                    "data_quality": {
+                        "$ref": "#/components/schemas/DataQuality"
+                    },
+                    "run_id": {
+                        "type": "string",
+                        "title": "Run Id"
+                    },
+                    "revision": {
+                        "type": "integer",
+                        "title": "Revision"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "dataset",
+                    "partition_date",
+                    "status",
+                    "status_reason",
+                    "last_refreshed_at",
+                    "row_count",
+                    "data_quality",
+                    "run_id",
+                    "revision"
+                ],
+                "title": "Partition"
+            },
+            "ValidationError": {
+                "properties": {
+                    "loc": {
+                        "items": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "integer"
+                                }
+                            ]
+                        },
+                        "type": "array",
+                        "title": "Location"
+                    },
+                    "msg": {
+                        "type": "string",
+                        "title": "Message"
+                    },
+                    "type": {
+                        "type": "string",
+                        "title": "Error Type"
+                    },
+                    "input": {
+                        "title": "Input"
+                    },
+                    "ctx": {
+                        "type": "object",
+                        "title": "Context"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "loc",
+                    "msg",
+                    "type"
+                ],
+                "title": "ValidationError"
+            }
+        }
+    }
+}
