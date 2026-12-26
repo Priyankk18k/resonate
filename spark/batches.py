@@ -74,6 +74,7 @@ class State:
         self.all: dict[tuple[str, str], dict] = {}
         for s in parallel(lambda p: json.loads(store.read(p)), store.list("state/")):
             self.all[s["source"], s["batch"]] = s
+        self.published = {p.removeprefix("published/") for p in store.list("published/")}
 
     def save(self, entry: dict) -> None:
         self.store.replace(f"state/{entry['source']}/{entry['batch']}.json", json.dumps(entry).encode())
@@ -83,5 +84,16 @@ class State:
         return sorted((s for (name, _), s in self.all.items() if name == source), key=lambda s: s["batch"])
 
     def pending(self) -> list[dict]:
-        """Cleaned but not yet part of a finished run, for example because that run crashed."""
-        return [s for s in self.all.values() if not s["enriched_by"]]
+        """Cleaned but not yet in BigQuery, because a run crashed or was stopped by the quality gate."""
+        return [s for s in self.all.values() if s["enriched_by"] not in self.published]
+
+
+def mark_published(store: Store, run_id: str) -> None:
+    store.replace(f"published/{run_id}", b"{}")
+
+
+def has_work(raw: Store, processed: Store, sources=("orders", *FILES)) -> bool:
+    """Cheap check, so that no Spark cluster is started for nothing."""
+    state = State(processed)
+    return bool(state.pending()) or any(
+        state.all.get((b.source, b.id), {}).get("version") != b.version for b in discover(raw, sources))

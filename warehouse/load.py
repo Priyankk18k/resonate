@@ -12,6 +12,7 @@ from datetime import date, datetime
 
 from services.common import logs
 from services.common.storage import open_store
+from spark.batches import mark_published
 from warehouse.tables import SQL, apply
 
 log = logging.getLogger("warehouse")
@@ -113,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
             configs = [*staging_jobs(client.project, manifest, processed),
                        *(query_job(f, params) for f in ("dq.sql", "publish.sql", *MARTS))]
         run(client, configs, args.run_id)
+        if args.step == "publish":
+            mark_published(open_store(processed), args.run_id)
         return 0
     except Exception:
         log.exception("warehouse step failed")

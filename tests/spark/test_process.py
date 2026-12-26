@@ -4,7 +4,9 @@ from datetime import timedelta
 import pytest
 
 from services.common.contracts import BreakingSchemaChange
+from services.common.storage import LocalStore
 from services.simdata.orders import DAY
+from spark.batches import has_work, mark_published
 from spark.process import Job, TooManyBadRows
 from spark.transforms import customer_token
 from tests.lake import CHAOS, DAYS, KEY, Lake
@@ -62,6 +64,11 @@ def test_correction_touches_only_its_dates_and_crash_is_recovered(lake, monkeypa
             lake.job("r2").run()
     assert not (lake.root / "processed/runs/r2.json").exists()
     assert lake.job("r2").run()["order_dates"] == [str(DAYS[0]), str(DAYS[1])]
+    # Finished in Spark but not published yet, for example stopped by the quality gate: it stays on the to-do list.
+    processed = LocalStore(lake.root / "processed")
+    assert has_work(lake.raw, processed)
+    mark_published(processed, "r2")
+    assert not has_work(lake.raw, processed)
     after = lake.table("order_lines")
     changed = {k for k in before if before[k]["line_total"] != after[k]["line_total"]}
     assert changed and before.keys() == after.keys()

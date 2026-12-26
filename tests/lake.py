@@ -8,6 +8,7 @@ from services.file_generator.files import FileChaos
 from services.file_generator.main import Delivery, render
 from services.orders_extractor.extract import Window
 from services.simdata.orders import DAY, OrderBook, SimConfig, epoch
+from spark.batches import mark_published
 from spark.process import Job
 
 CFG = SimConfig(start=date(2026, 11, 1), orders_per_day=60, customers=400, products=40, new_customers_per_day=20,
@@ -44,6 +45,10 @@ class Lake:
             self.file(source, day)
 
     def job(self, run_id, **kw):
+        """A new job. Earlier finished runs count as published."""
+        store = LocalStore(self.root / "processed")
+        for p in store.list("runs/"):
+            mark_published(store, p.removeprefix("runs/").removesuffix(".json"))
         paths = (str(self.root / n) for n in ("raw", "processed", "vault", "quarantine"))
         return Job(self.spark, *paths, KEY, run_id, **kw)
 
