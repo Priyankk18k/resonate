@@ -26,12 +26,19 @@ gcloud storage cp "gs://$state/start_date" infra/start_date 2>/dev/null || {
 }
 
 tf() { terraform -chdir=infra "$@"; }
+apply() {  # A new project hits per-minute quotas and slow permission changes, so wait and continue where it stopped
+  for try in 1 2 3; do
+    tf apply -input=false -auto-approve "${vars[@]}" "$@" && return
+    [ $try = 3 ] || { step "Attempt $try of 3 failed. Trying again in 70 seconds"; sleep 70; }
+  done
+  return 1
+}
 vars=(-var "image_tag=$tag" -var "pipeline_start_date=$(cat infra/start_date)")
 tf init -input=false -reconfigure -backend-config="bucket=$state" >/dev/null
 
 step "Budget, registry and build account"
 gcloud services enable --project "$project" serviceusage.googleapis.com cloudresourcemanager.googleapis.com
-tf apply -input=false -auto-approve "${vars[@]}" -target=google_billing_budget.monthly \
+apply -target=google_billing_budget.monthly \
   -target=google_artifact_registry_repository.images -target=google_project_iam_member.runtime
 
 step "Images for $tag"
@@ -43,7 +50,7 @@ if ! gcloud artifacts docker images describe "$repo/airflow:$tag" --project "$pr
 fi
 
 step "Infrastructure"
-tf apply -input=false -auto-approve "${vars[@]}"
+apply
 
 step "Warehouse tables"
 gcloud run jobs execute warehouse --project "$project" --region "$region" --wait
