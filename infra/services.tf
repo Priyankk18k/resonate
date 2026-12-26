@@ -20,7 +20,7 @@ locals {
       memory   = "512Mi"
       min      = 0
       max      = 2
-      invokers = setunion(var.analyst_members, var.engineer_members)
+      invokers = setunion(local.analysts, var.engineer_members)
     }
     pii-lookup = {
       env      = local.bigquery
@@ -124,6 +124,8 @@ resource "google_cloud_run_v2_service_iam_member" "invoker" {
   location = var.region
   role     = "roles/run.invoker"
   member   = each.value.member
+
+  depends_on = [google_service_account.runtime]
 }
 
 resource "google_cloud_run_v2_job" "job" {

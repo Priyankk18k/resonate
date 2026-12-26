@@ -1,6 +1,6 @@
 # One service account per service and stage. No keys, and no owner or editor roles.
 locals {
-  accounts = {
+  accounts = merge({
     orders-api       = "Simulated orders API"
     file-generator   = "Simulated file drops"
     file-ingest      = "Checks files and copies them to raw"
@@ -14,7 +14,9 @@ locals {
     customer-erasure = "Deletes customers on request"
     scheduler        = "Starts the file generator"
     builder          = "Builds images"
-  }
+  }, var.test_analyst_operator == null ? {} : { test-analyst = "Analyst for demos" })
+  test_analyst = "serviceAccount:test-analyst@${var.project_id}.iam.gserviceaccount.com"
+  analysts     = setunion(var.analyst_members, var.test_analyst_operator == null ? [] : [local.test_analyst])
 
   project_roles = [
     "airflow/dataproc.editor", "airflow/run.viewer", "airflow/bigquery.jobUser", "airflow/logging.logWriter",
@@ -42,7 +44,7 @@ locals {
 
   # People. Nobody gets the vault: support staff go through pii-lookup, which audits every call.
   persona_datasets = merge(
-    { for x in setproduct(var.analyst_members, ["curated", "marts", "ops"]) : "analyst/${x[0]}/${x[1]}" => x },
+    { for x in setproduct(local.analysts, ["curated", "marts", "ops"]) : "analyst/${x[0]}/${x[1]}" => x },
     { for x in setproduct(var.engineer_members, ["staging", "curated", "marts", "ops"]) : "engineer/${x[0]}/${x[1]}" => x },
   )
 }
@@ -99,13 +101,24 @@ resource "google_bigquery_dataset_iam_member" "persona" {
   dataset_id = google_bigquery_dataset.warehouse[each.value[1]].dataset_id
   role       = "roles/bigquery.dataViewer"
   member     = each.value[0]
+  depends_on = [google_service_account.runtime]
 }
 
 resource "google_project_iam_member" "persona_queries" {
-  for_each = setunion(var.analyst_members, var.engineer_members)
+  for_each = setunion(local.analysts, var.engineer_members)
   project  = var.project_id
   role     = "roles/bigquery.jobUser"
   member   = each.key
+
+  depends_on = [google_service_account.runtime]
+}
+
+# Lets one person act as the test analyst, to show what an analyst can and cannot see. No key is created.
+resource "google_service_account_iam_member" "test_analyst_operator" {
+  count              = var.test_analyst_operator == null ? 0 : 1
+  service_account_id = google_service_account.runtime["test-analyst"].name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = var.test_analyst_operator
 }
 
 resource "google_data_catalog_policy_tag_iam_member" "reader" {

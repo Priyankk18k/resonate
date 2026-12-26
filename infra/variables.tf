@@ -44,6 +44,12 @@ variable "engineer_members" {
   default = []
 }
 
+variable "test_analyst_operator" {
+  type        = string
+  description = "Optional. Creates a test analyst that this person (user:name@example.com) can act as"
+  default     = null
+}
+
 variable "image_tag" {
   type        = string
   description = "Git commit of the images. Set by deploy.sh"
