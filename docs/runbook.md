@@ -114,11 +114,12 @@ key, so there is no way back.
 ## Pause and resume, to save credit
 
 ```bash
-gcloud scheduler jobs pause file-generator --project $PROJECT --location $REGION
-gcloud compute instances stop airflow --project $PROJECT --zone $REGION-a     # stops Airflow, and with it all Spark runs
+./switch.sh off      # stops Airflow, the file timer and any Spark machine. Data is kept
+./switch.sh on
+./switch.sh status
 ```
 
-To resume, run `gcloud compute instances start` and `gcloud scheduler jobs resume` with the same options. Missed order
+While it is off, only storage is charged. Missed order
 windows are extracted automatically. Files are caught up for 8 days. The "gone silent" alert is expected while paused.
 
 ## Tear everything down
